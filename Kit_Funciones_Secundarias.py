@@ -265,7 +265,7 @@ def assets_filter(topic, _data, activate_pills=None):
         # Para Returns Table solo mostramos Custom y All
         pills_options = [f"Custom {name}", f"All {name}"]
     else:
-        name = "Assets" if topic in ["Funds", "Monthly Returns"] else "Portfolio"
+        name = "Assets" if topic in ["Funds", "Aggregate Rendimientos Table"] else "Portfolio"
         # Para los demás mostramos las 3 opciones
         pills_options = [f"Custom {name}", f"All {name}", f"Manager {name}"]
 
@@ -288,7 +288,7 @@ def assets_filter(topic, _data, activate_pills=None):
         df_filtered = _data[_data["Type"] == "Portfolio"]
     elif topic == "Returns Table":
         df_filtered = _data[(_data["Type"] == "Portfolio") & (_data['Ticker'].isin(["Port 6 (Conservative)","Port 7", "Port 8 (BALANCED GROWTH)"]))]
-    elif topic == "Monthly Returns":
+    elif topic == "Aggregate Rendimientos Table":
         df_filtered_funds = _data[(_data["Type"] == "Fund") | (_data['Type'] == 'Commodity')]
         df_filtered_port = _data[_data["Type"] == "Portfolio"]
         df_filtered = pd.concat([df_filtered_port,df_filtered_funds])
@@ -299,10 +299,28 @@ def assets_filter(topic, _data, activate_pills=None):
     mapping = dict(zip(df_filtered["Short Name"], df_filtered["Ticker"]))
     assets_names = df_filtered["Short Name"].tolist()
     
-    #lista para los fondos y creación de los reportes
+    #lista para los fondos y creación de los reportes (aplica también para Aggregate Rendimientos Table)
     list_mngr_fnds = [
         "Nabucco", "Turandot", "Rothschild Wealth Strategy", "BBVA Strategic Equity",
         "BBVA Absolute Global Trends", "MS Risk Control", "MS Growth"
+    ]
+
+    list_mngr_month_retrns = [
+    "Portafolio Conservador (Port 6)",
+    "Portafolio 7 Original",
+    "Portafolio Crecimiento Balanceado (Port 8)",
+    "Port 10",
+    "Nabucco",
+    "Turandot",
+    "Rothschild Wealth Strategy",
+    "BBVA Strategic Equity",
+    "BBVA Absolute Global Trends",
+    "MS Risk Control",
+    "MS Growth",
+    "Wealth Strategy Gold Fund",
+    "Wilshire",
+    "Nevastar Wealth Defender",
+    "FDAF"
     ]
     
     assets_selected = []
@@ -317,6 +335,8 @@ def assets_filter(topic, _data, activate_pills=None):
         #esta condicional no considera a Returns Table
         if topic == "Funds":
             assets_selected = list_mngr_fnds
+        elif topic == "Aggregate Rendimientos Table":
+            assets_selected = list_mngr_month_retrns
         else:
             assets_selected = assets_names[:2]
 
@@ -449,7 +469,7 @@ def calendar(df, mode):
             start_period = st.selectbox(
                 "Start Period",
                 options=available_periods,
-                index=1 if len(available_periods) > 1 else 0,
+                index=12 if len(available_periods) > 1 else 0,
                 key="start_period_input",
                 label_visibility="collapsed"
             )
@@ -468,6 +488,12 @@ def calendar(df, mode):
         if start_period >= end_period:
             st.error("❌ Error: Start month cannot be after or equal to end month.")
             return None, None, None
+
+        #validación de fecha, debe de ser mayor a un periodo de 12 meses para poder realizar el cálculo de rendimiento acumulado de 12 meses
+        if start_period > (pd.to_datetime(end_period) - pd.DateOffset(months=12)).strftime('%Y-%m'):
+            st.error("❌ Error: Start month must be 12 Months period.")
+            return None, None, None
+
             
         #Buscar la fecha real máxima para el periodo final seleccionado
         dates_in_end_period = [d for d in available_dates if d.strftime("%Y-%m") == end_period]
@@ -1735,8 +1761,8 @@ def date_bmrk_process(_data):
     return max_date, min_date
 
 
-#Funciones para generar el proceso de monthly returns tables
-
+# ------ Funciones para generar el proceso de Aggregate Monthly Returns tables ------
+@st.cache_data
 def funds_port_cumm_rend(_data, fecha_fin, ticker_map, periodicity="Custom Date", c_d=None):
 
     df_info = _data['Info']
@@ -1778,12 +1804,18 @@ def funds_port_cumm_rend(_data, fecha_fin, ticker_map, periodicity="Custom Date"
         
         st.success(f"Analysis period: {fecha_inicio_analisis.strftime('%Y-%m')} to {pd.to_datetime(fecha_fin).strftime('%Y-%m')}")
 
+    # considerando que para el cálculo de 12M al menos la fecha de inicio debe de tener 12 meses de datos hacia atrás.
+    # También si estos 12 meses hacia atrás considera al menos 2 años diferentes se debe extraer completos para el cálculo del YTD por año
+    # El escenario 1 ya se considera desde la selección de fechas en streamlit
+    # El escenario 2 debemos considerarlo aquí 
+    new_fecha_inicio = f"{pd.to_datetime(fecha_inicio).year}-01-01"
+
     #precios para el cálculo de los retornos
     prices_to_returns = df_prices_all.loc[:fecha_fin]
     returns_2,fechas_reales = kit_metricas.df_returns(prices_to_returns)
 
 
-    returns = returns_2.loc[fecha_inicio: fecha_fin]
+    returns = returns_2.loc[new_fecha_inicio: fecha_fin]
     #Para el caso de ocw y dfaf solo se quedan con los valareos donde las fechs coincidan 
     returns['OCWHAUA LX Equity'] = returns['OCWHAUA LX Equity'].where(df_ocw["OCWHAUA LX Equity"].notna())
     returns['FDAF'] = returns['FDAF'].where(df_dfaf["FDAF"].notna())
@@ -1799,7 +1831,7 @@ def funds_port_cumm_rend(_data, fecha_fin, ticker_map, periodicity="Custom Date"
     prices_to_returns_port = df_prices_all_port.loc[:fecha_fin]
 
     returns_port,fechas_reales_port = kit_metricas.df_returns(prices_to_returns_port)
-    returns_port = returns_port.loc[fecha_inicio:fecha_fin]
+    returns_port = returns_port.loc[new_fecha_inicio:fecha_fin]
 
     #returns con NaN para el cálculo de las métricas
     returns_port_nan = returns_port.copy()
@@ -1823,9 +1855,13 @@ def funds_port_cumm_rend(_data, fecha_fin, ticker_map, periodicity="Custom Date"
         if not sub_df.empty:
             # Formateamos la fecha a Año-Mes (ej. "2026-06")
             mes_formateado = fecha_fin_mes.strftime("%b'%y")
+
+            # Evalúa cada fondo de forma independiente: si tuvo al menos 1 dato en el mes, rellena sus NaN con 0.0
+            # esto se aplica debido a que ya aplicamos la máscara de NaNs arriba (pero con esto se soluciona el problema)
+            sub_df_mes = sub_df.apply(lambda col: col.fillna(0.0) if col.notna().any() else col)
             
             # Se obtiene el rendimiento acumulado del mes y se agrega a los resultados de los meses
-            df_mes_acumulado = kit_metricas.cumm_return(sub_df, fecha_fin=mes_formateado)
+            df_mes_acumulado = kit_metricas.cumm_return(sub_df_mes, fecha_fin=mes_formateado)
             resultados_meses.append(df_mes_acumulado)
 
     # Concatenar todos los meses en un único DataFrame final
@@ -1834,9 +1870,331 @@ def funds_port_cumm_rend(_data, fecha_fin, ticker_map, periodicity="Custom Date"
     map_names = {v: k for k, v in ticker_map.items()}
     final_df = df_cumm_full.rename(index=map_names)
 
+    #Se genera un df con el acumulado de los últimos 12 meses (ojo: no es YTD)
+    final_df_12M = (1 +final_df.iloc[:,-12:]).prod(axis=1) -1
+    # st.dataframe(final_df_12M)
 
-    return final_df
+    #Se realiza un YTD agrupado (para aplicarlo el acumulado a cada año en caso de que la selección considere varios años)
+    final_df_YTD_mes = (1 +final_df).groupby(final_df.columns.str[-2:],axis=1).cumprod() -1
+    # st.dataframe(final_df_YTD_mes)
 
+    # st.dataframe(final_df_YTD_mes.columns)
+
+    return final_df, final_df_12M, final_df_YTD_mes
+
+@st.cache_data
+def aggregate_MR_format(final_df, final_df_12M, final_df_YTD_mes,final_date):
+    output = io.BytesIO()
+        
+    # Configuramos el escritor de Pandas con XlsxWriter
+    options = {'nan_inf_to_errors': True}
+    with pd.ExcelWriter(output, engine="xlsxwriter", engine_kwargs={'options': options}) as writer:
+        workbook = writer.book
+        
+        # --- DEFINICIÓN DE FORMATOS (Tipografía Lato y Estilos) ---
+        base_fmt = {"align": "left", "valign": "vcenter", "font_name":"Lato Light"}
+        base_right = {**base_fmt, "align": "right"}
+        base_center = {**base_fmt, "align": "center"}
+    
+        # Cabeceras principales de tablas (Alineación Centrada)
+        titulos_bg_blue = workbook.add_format({**base_center, "font_size": 11, "bg_color": "#002060", "font_color": "#FFFFFF", "bold": True})
+        titulo_combinado = workbook.add_format({**base_center,"font_size":16,"bg_color":"#FFFFFF", "font_color":"#000000", "left":2, "right":2, "top":2 ,"bold":True,})
+        
+        values_positivos = workbook.add_format({**base_center,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#28A745", "num_format": "0.00%", "bold":False,})
+        values_negativos = workbook.add_format({**base_center,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#DC3545", "num_format": "0.00%", "bold":False,})
+        
+        values = workbook.add_format({**base_center,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#000000", "num_format": "0.00%", "bold":False,})        
+        values_a2 =workbook.add_format({**base_fmt,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#000000", "bold":True,})
+
+        format_right = workbook.add_format({**base_center,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#000000", "right":2, "bold":True,})
+        format_right_left = workbook.add_format({**base_center,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#000000", "right":2, "left":2, "bold":True,})
+        format_left = workbook.add_format({**base_center,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#000000", "left":2, "bold":True,})
+        format_top = workbook.add_format({**base_center,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#000000", "top":2, "bold":True,})
+        format_bottom = workbook.add_format({**base_center,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#000000", "bottom":2, "bold":True,})
+
+        leyenda_formato = workbook.add_format({**base_fmt,"font_size":11,"bg_color":"#FFFFFF", "font_color":"#000000", 'italic': True})
+
+        def color_negativo_positivo(val):
+            color = values if val == 0 or val=="-" else (values_positivos if val > 0 else values_negativos)
+            return color
+    
+        #               --------- Hoja 1: Portafolios ---------
+        worksheet_portfolios = workbook.add_worksheet("Portfolios")
+
+        # Habilitamos visualización de cuadrícula
+        worksheet_portfolios.hide_gridlines(2)
+
+        # --- Hoja Portafolio Diseño ---
+
+        worksheet_portfolios.merge_range(1,1,1,len(final_df_YTD_mes.columns)+1,'Rendimiento YTD "Mensual"',titulo_combinado)
+
+        worksheet_portfolios.write(2, 1, "", titulos_bg_blue)
+        worksheet_portfolios.write(3, 1, "Portafolio Conservador (Port 6)", values_a2)
+        worksheet_portfolios.write(4, 1, "Portafolio 7 Original", values_a2)
+        worksheet_portfolios.write(5, 1, "Portafolio Crecimiento Balanceado (Port 8)", values_a2)
+        
+        # Colocando los datos
+        for i,col in enumerate(final_df_YTD_mes.columns):
+            # Titulos del mes
+            worksheet_portfolios.write(2,2+i,col,titulos_bg_blue)
+
+            # Portafolio 6
+            v_port_6 = final_df_YTD_mes.loc["Portafolio Conservador (Port 6)",col]
+            worksheet_portfolios.write(3,2+i,v_port_6,color_negativo_positivo(v_port_6))
+            
+            # Portafolio 7
+            v_port_7 = final_df_YTD_mes.loc["Portafolio 7 Original",col]
+            worksheet_portfolios.write(4,2+i,v_port_7,color_negativo_positivo(v_port_7))
+            
+            # Portafolio 8
+            v_port_8 = final_df_YTD_mes.loc["Portafolio Crecimiento Balanceado (Port 8)",col]
+            worksheet_portfolios.write(5,2+i,v_port_8,color_negativo_positivo(v_port_8))
+
+        # Formatos del cuadrado final 
+        worksheet_portfolios.conditional_format("A2:A6",{
+                'type': 'no_errors',
+                'format': format_right})
+        worksheet_portfolios.conditional_format(6,1,6,len(final_df_YTD_mes.columns)+1,{
+                'type': 'no_errors',  # Aplica a cualquier celda sin errores (prácticamente todas)
+                'format': format_top
+            })
+        worksheet_portfolios.conditional_format(1,len(final_df_YTD_mes.columns)+2,5,len(final_df_YTD_mes.columns)+2,{
+                        'type': 'no_errors',  # Aplica a cualquier celda sin errores (prácticamente todas)
+                        'format': format_left
+                    })
+
+        # Leyendas
+        worksheet_portfolios.write("B8",f"*As of {pd.to_datetime(final_date).strftime('%b %d, %Y')}", leyenda_formato)
+
+        # Ancho de las columnas
+        worksheet_portfolios.set_column("B:B", 45)
+        worksheet_portfolios.set_column("C:ZZ", 12)
+        for row in range(3, 6):
+                    worksheet_portfolios.set_row(row, 23)
+
+
+        #               --------- Hoja 2: Rendimientos por Fondo ---------
+        worksheet_funds = workbook.add_worksheet("By Fund")
+
+        # Habilitamos visualización de cuadrícula
+        worksheet_funds.hide_gridlines(2)
+
+        # --- Hoja By Fund Diseño ---
+        
+        worksheet_funds.merge_range(1,1,1,len(final_df.columns)+1, "Aggregate Rendimientos Table",titulo_combinado)
+
+        worksheet_funds.write(2, 1, "", titulos_bg_blue)
+        worksheet_funds.write(3, 1, "Portafolio Conservador (Port 6)", values_a2)
+        worksheet_funds.write(4, 1, "Portafolio 7 Original", values_a2)
+        worksheet_funds.write(5, 1, "Portafolio Crecimiento Balanceado (Port 8)", values_a2)
+        worksheet_funds.write(6, 1, "Port 10", values_a2)
+        worksheet_funds.write(7, 1, "", titulos_bg_blue)
+        worksheet_funds.write(8, 1, "Santander AM Bel Canto Nabucco", values_a2)
+        worksheet_funds.write(9, 1, "Santander PB Bel Canto Turandot", values_a2)
+        worksheet_funds.write(10, 1, "Rothschild Wealth Strategy", values_a2)
+        worksheet_funds.write(11, 1, "BBVA Strategic Equity", values_a2)
+        worksheet_funds.write(12, 1, "BBVA Absolute Global Trends", values_a2)
+        worksheet_funds.write(13, 1, "MS Risk Control", values_a2)
+        worksheet_funds.write(14, 1, "MS Growth", values_a2)
+        worksheet_funds.write(15, 1, "Wealth Strategy Gold Fund", values_a2)
+        worksheet_funds.write(16, 1, "Wilshire", values_a2)
+        worksheet_funds.write(17, 1, "Nevastar Wealth Defender", values_a2)
+        worksheet_funds.write(18, 1, "FDAF", values_a2)
+
+
+        # Colocando los datos de lso rendimientos mensuales
+        for i,col in enumerate(final_df.columns):
+            # Titulos del mes
+            worksheet_funds.write(2,2+i,col,titulos_bg_blue)
+
+            # Portafolio 6
+            v_port_6 = final_df.loc["Portafolio Conservador (Port 6)",col]
+            worksheet_funds.write(3,2+i,v_port_6,color_negativo_positivo(v_port_6))
+            
+            # Portafolio 7
+            v_port_7 = final_df.loc["Portafolio 7 Original",col]
+            worksheet_funds.write(4,2+i,v_port_7,color_negativo_positivo(v_port_7))
+            
+            # Portafolio 8
+            v_port_8 = final_df.loc["Portafolio Crecimiento Balanceado (Port 8)",col]
+            worksheet_funds.write(5,2+i,v_port_8,color_negativo_positivo(v_port_8))
+
+            # Portafolio 10
+            v_port_10 = final_df.loc["Port 10",col]
+            worksheet_funds.write(6,2+i,v_port_10,color_negativo_positivo(v_port_10))
+
+            # Espacio en blnaco
+            worksheet_funds.write(7,2+i, "", titulos_bg_blue)
+            
+            # Nabucco
+            v_port_Nabucco = final_df.loc["Nabucco",col]
+            worksheet_funds.write(8,2+i,v_port_Nabucco,color_negativo_positivo(v_port_Nabucco))
+
+            # Turandot
+            v_port_turandot = final_df.loc["Turandot",col]
+            worksheet_funds.write(9,2+i,v_port_turandot,color_negativo_positivo(v_port_turandot))
+            
+            # Rothschild Wealth Strategy
+            v_port_RWS = final_df.loc["Rothschild Wealth Strategy",col]
+            worksheet_funds.write(10,2+i,v_port_RWS,color_negativo_positivo(v_port_RWS))
+
+            # BBVA Strategic Equity
+            v_port_BBVA_SE = final_df.loc["BBVA Strategic Equity",col]
+            worksheet_funds.write(11,2+i,v_port_BBVA_SE,color_negativo_positivo(v_port_BBVA_SE))
+            
+            # BBVA Absolute Global Trends
+            v_port_BBVA_AGT = final_df.loc["BBVA Absolute Global Trends",col]
+            worksheet_funds.write(12,2+i,v_port_BBVA_AGT,color_negativo_positivo(v_port_BBVA_AGT))
+            
+            # MS Risk Control
+            v_port_MS_RC = final_df.loc["MS Risk Control",col]
+            worksheet_funds.write(13,2+i,v_port_MS_RC,color_negativo_positivo(v_port_MS_RC))
+            
+            # MS Growth
+            v_port_MS_G = final_df.loc["MS Growth",col]
+            worksheet_funds.write(14,2+i,v_port_MS_G,color_negativo_positivo(v_port_MS_G))
+            
+            # Wealth Strategy Gold Fund
+            v_port_WSGF = final_df.loc["Wealth Strategy Gold Fund",col]
+            worksheet_funds.write(15,2+i,v_port_WSGF,color_negativo_positivo(v_port_WSGF))
+            
+            # Wilshire
+            v_port_W = final_df.loc["Wilshire",col]
+            worksheet_funds.write(16,2+i,v_port_W,color_negativo_positivo(v_port_W))
+            
+            # Nevastar Wealth Defender
+            v_port_NWD = final_df.loc["Nevastar Wealth Defender",col]
+            worksheet_funds.write(17,2+i,v_port_NWD,color_negativo_positivo(v_port_NWD))
+            
+            # FDAF
+            v_port_FDAF = final_df.loc["FDAF",col]
+            worksheet_funds.write(18,2+i,v_port_FDAF,color_negativo_positivo(v_port_FDAF))
+
+        # --- Colocandos los datos de los rendimientos de 12 Meses ---
+
+        #Titlo de 12M
+        worksheet_funds.write(2,3 + len(final_df.columns),"12 Months",titulos_bg_blue)
+
+        # Portafolio 6
+        v_port_6 = final_df_12M.loc["Portafolio Conservador (Port 6)"]
+        worksheet_funds.write(3,3 + len(final_df.columns),v_port_6,color_negativo_positivo(v_port_6))
+        
+        # Portafolio 7
+        v_port_7 = final_df_12M.loc["Portafolio 7 Original"]
+        worksheet_funds.write(4,3 + len(final_df.columns),v_port_7,color_negativo_positivo(v_port_7))
+        
+        # Portafolio 8
+        v_port_8 = final_df_12M.loc["Portafolio Crecimiento Balanceado (Port 8)"]
+        worksheet_funds.write(5,3 + len(final_df.columns),v_port_8,color_negativo_positivo(v_port_8))
+
+        # Portafolio 10
+        v_port_10 = final_df_12M.loc["Port 10"]
+        worksheet_funds.write(6,3 + len(final_df.columns),v_port_10,color_negativo_positivo(v_port_10))
+
+        # Espacio en blnaco
+        worksheet_funds.write(7,3 + len(final_df.columns), "", titulos_bg_blue)
+        
+        # Nabucco
+        v_port_Nabucco = final_df_12M.loc["Nabucco"]
+        worksheet_funds.write(8,3 + len(final_df.columns),v_port_Nabucco,color_negativo_positivo(v_port_Nabucco))
+
+        # Turandot
+        v_port_turandot = final_df_12M.loc["Turandot"]
+        worksheet_funds.write(9,3 + len(final_df.columns),v_port_turandot,color_negativo_positivo(v_port_turandot))
+        
+        # Rothschild Wealth Strategy
+        v_port_RWS = final_df_12M.loc["Rothschild Wealth Strategy"]
+        worksheet_funds.write(10,3 + len(final_df.columns),v_port_RWS,color_negativo_positivo(v_port_RWS))
+
+        # BBVA Strategic Equity
+        v_port_BBVA_SE = final_df_12M.loc["BBVA Strategic Equity"]
+        worksheet_funds.write(11,3 + len(final_df.columns),v_port_BBVA_SE,color_negativo_positivo(v_port_BBVA_SE))
+        
+        # BBVA Absolute Global Trends
+        v_port_BBVA_AGT = final_df_12M.loc["BBVA Absolute Global Trends"]
+        worksheet_funds.write(12,3 + len(final_df.columns),v_port_BBVA_AGT,color_negativo_positivo(v_port_BBVA_AGT))
+        
+        # MS Risk Control
+        v_port_MS_RC = final_df_12M.loc["MS Risk Control"]
+        worksheet_funds.write(13,3 + len(final_df.columns),v_port_MS_RC,color_negativo_positivo(v_port_MS_RC))
+        
+        # MS Growth
+        v_port_MS_G = final_df_12M.loc["MS Growth"]
+        worksheet_funds.write(14,3 + len(final_df.columns),v_port_MS_G,color_negativo_positivo(v_port_MS_G))
+        
+        # Wealth Strategy Gold Fund
+        v_port_WSGF = final_df_12M.loc["Wealth Strategy Gold Fund"]
+        worksheet_funds.write(15,3 + len(final_df.columns),v_port_WSGF,color_negativo_positivo(v_port_WSGF))
+        
+        # Wilshire
+        v_port_W = final_df_12M.loc["Wilshire"]
+        worksheet_funds.write(16,3 + len(final_df.columns),v_port_W,color_negativo_positivo(v_port_W))
+        
+        # Nevastar Wealth Defender
+        v_port_NWD = final_df_12M.loc["Nevastar Wealth Defender"]
+        worksheet_funds.write(17,3 + len(final_df.columns),v_port_NWD,color_negativo_positivo(v_port_NWD))
+        
+        # FDAF
+        v_port_FDAF = final_df_12M.loc["FDAF"]
+        worksheet_funds.write(18,3 + len(final_df.columns),v_port_FDAF,color_negativo_positivo(v_port_FDAF))
+
+
+
+        # --- Formatos de contornos del cuadrado final --- 
+        worksheet_funds.conditional_format("A2:A19",{
+                'type': 'no_errors',
+                'format': format_right})
+        worksheet_funds.conditional_format(19,1,19,len(final_df.columns)+1,{
+                'type': 'no_errors',  # Aplica a cualquier celda sin errores (prácticamente todas)
+                'format': format_top
+            })
+        # worksheet_funds.conditional_format(1,len(final_df.columns)+2,18,len(final_df.columns)+2,{
+        #                 'type': 'no_errors',  # Aplica a cualquier celda sin errores (prácticamente todas)
+        #                 'format': format_left
+        #             })
+
+        # Formato para el contornos del cuadro de 12 Months
+        worksheet_funds.conditional_format(19,3 + len(final_df.columns),19,3 + len(final_df.columns),{
+                        'type': 'no_errors',  # Aplica a cualquier celda sin errores (prácticamente todas)
+                        'format': format_top
+                    })
+        worksheet_funds.conditional_format(1,3 + len(final_df.columns),1,3 + len(final_df.columns),{
+                                'type': 'no_errors',  # Aplica a cualquier celda sin errores (prácticamente todas)
+                                'format': format_bottom
+                            })
+        worksheet_funds.conditional_format(2,2 + len(final_df.columns),18,2 + len(final_df.columns),{
+                                'type': 'no_errors',  # Aplica a cualquier celda sin errores (prácticamente todas)
+                                'format': format_right_left
+                            })
+        worksheet_funds.conditional_format(2,4 + len(final_df.columns),18,4 + len(final_df.columns),{
+                                'type': 'no_errors',  # Aplica a cualquier celda sin errores (prácticamente todas)
+                                'format': format_left
+                            })
+        
+        # Leyendas
+        worksheet_funds.write("B21",f"*As of {pd.to_datetime(final_date).strftime('%b %d, %Y')}", leyenda_formato)
+
+        # Ancho de las columnas
+        worksheet_funds.set_column("B:B", 45)
+        worksheet_funds.set_column("C:ZZ", 12)
+        for row in range(3, 20):
+            worksheet_funds.set_row(row, 23)
+        
+    output.seek(0)
+
+    return output
+
+def generar_reporte_aggregate_MR(final_df, final_df_12M, final_df_YTD_mes,final_date):
+
+    data_MR = aggregate_MR_format(final_df, final_df_12M, final_df_YTD_mes,final_date)
+
+    st.download_button(
+                    label=f"Download Report",
+                    data=data_MR,
+                    file_name=f"Aggregate Rendimientos Table {final_date.strftime('%m-%d-%Y')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key=f"btn_test"
+                )
 
 # ---------- Funciones para el proceso de PCE Benchmarks ----------
 
