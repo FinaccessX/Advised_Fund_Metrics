@@ -665,25 +665,58 @@ def bmrk_process(_data,end_date):
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         key="Reporte_bmrk")
 
-def monthly_returns_table(_data, fecha_fin, assets_selected, real_end_date, ticker_map=None,c_d=None):
+def aggregate_monthly_returns_table(_data, fecha_fin, assets_selected, real_end_date, pill_mangr, ticker_map=None,c_d=None):
 
     def color_negativo_positivo(val):
         color = "#000000" if val == 0 or val=="-" else ('#28A745' if val > 0 else '#DC3545')
         return f'color: {color};'
 
-    fnds_cumm_ret = kit_f_secundarias.funds_port_cumm_rend(_data, fecha_fin, ticker_map, c_d=c_d)
+    #En este caso la información debe de consdierar un día hábil anterior respecto a la fecha fin seleccionada
+    end_dt = pd.to_datetime(real_end_date)
+    new_real_end_date = end_dt - pd.offsets.BDay(1)
+
+    fnds_cumm_ret, df_12M, df_YTD_mes = kit_f_secundarias.funds_port_cumm_rend(_data, new_real_end_date, ticker_map, c_d=c_d)
+
+    # Filtrado de fecha de acuerdo a la selección
+    fecha_inicio = pd.to_datetime(c_d)
+    fechas_cols = pd.to_datetime(fnds_cumm_ret.columns, format="%b'%y", errors='coerce')
+    # Seleccionamos las columnas cuya fecha sea mayor o igual a fecha_inicio
+    cols_fecha = fnds_cumm_ret.columns[fechas_cols >= fecha_inicio]
 
     #los NaN se reemplazan por los guiones
-    df_filtrado = fnds_cumm_ret.loc[assets_selected].fillna("-")
+    df_filtrado = fnds_cumm_ret.loc[assets_selected,cols_fecha].fillna("-")
+    df_12M_filtrado = df_12M.loc[assets_selected].fillna("-")
+    df_YTD_mes_filtrado = df_YTD_mes.loc[assets_selected].fillna("-")
 
     #Aplicar el formato de porcentaje y el color
     df_estilizado = df_filtrado.style.format(
             lambda x: f"{x:.2%}" if isinstance(x, (int, float)) and not pd.isna(x) else x
         ).map(color_negativo_positivo)
 
+    df_estilizado_12M = df_12M_filtrado.to_frame().style.format(
+                lambda x: f"{x:.2%}" if isinstance(x, (int, float)) and not pd.isna(x) else x
+            ).map(color_negativo_positivo)
+
+    df_estilizado_YTD = df_YTD_mes_filtrado.style.format(
+                lambda x: f"{x:.2%}" if isinstance(x, (int, float)) and not pd.isna(x) else x
+            ).map(color_negativo_positivo)
+
+
+    st.title("Aggregate Rendimientos Table")
     st.dataframe(df_estilizado, width='stretch')
 
-    st.info(f"The final date is: {pd.to_datetime(real_end_date).strftime('%b %d, %Y')}")
+    st.title("12 Months")
+    st.dataframe(df_estilizado_12M, width='stretch')
+
+    st.title('Rendimiento YTD "Mensual"')
+    st.dataframe(df_estilizado_YTD, width='stretch')
+
+    if pill_mangr == "Manager Assets":
+        # kit_f_secundarias.generar_reporte_aggregate_MR(fnds_cumm_ret.fillna("-"), df_12M.fillna("-"), df_YTD_mes.fillna("-"),new_real_end_date)
+        kit_f_secundarias.generar_reporte_aggregate_MR(df_filtrado, df_12M_filtrado, df_YTD_mes_filtrado,new_real_end_date)
+
+    #esta real end date debiese de ser de un día anterior para que así siempre los datos estén actualizados a un día antes
+    st.info(f"The final date is: {pd.to_datetime(new_real_end_date).strftime('%b %d, %Y')}")
 
 def PCE_Reports(_data, fecha_informe=None, entidades=None):
     

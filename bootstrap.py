@@ -25,6 +25,7 @@ def ensure_private_lib():
     try:
         import FISCO_Sources
     except ImportError:
+        
         if "GITHUB_TOKEN" in st.secrets:
             # Get USER and TOKEN
             user = "FinaccessX"

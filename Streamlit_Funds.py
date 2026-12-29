@@ -56,7 +56,7 @@ def contenido_principal():
         
             st.title(":blue[Select an option]")
 
-            topic = st.selectbox("Choose one:",["Funds", "Portfolio","Returns Table", "Monthly Returns"],
+            topic = st.selectbox("Choose one:",["Funds", "Portfolio","Returns Table", "Aggregate Rendimientos Table"],
                                     label_visibility="collapsed"
                                     )
 
@@ -65,7 +65,7 @@ def contenido_principal():
                                         options=["Home", "YTD"],
                                         default="YTD"
                                 )
-            elif topic == "Monthly Returns":
+            elif topic == "Aggregate Rendimientos Table":
                 selection = st.pills(label="Options", label_visibility="collapsed",
                                         options=["Home", "Process"],
                                         default="Process"
@@ -139,10 +139,10 @@ def contenido_principal():
                         kit_f_principales.tabla_rendimientos(data, selected_date, assets_tickers,ticker_map_funds)
                         st.success("You can download the Reports!")
 
-                elif topic == "Monthly Returns":
+                elif topic == "Aggregate Rendimientos Table":
                     
                     st.markdown("<h3 style='color: #1D59A9;'>Select Assets</h3>", unsafe_allow_html=True)
-                    all_assets, assets_selected, ticker_map, _ = kit_f_secundarias.assets_filter(topic, data["Info"])
+                    all_assets, assets_selected, ticker_map, pill_mangr = kit_f_secundarias.assets_filter(topic, data["Info"])
                     assets = st.multiselect("Assets:", all_assets, default=assets_selected, label_visibility="collapsed")
 
                     #recuperar los assets con el nombre original (ticker)
@@ -156,7 +156,7 @@ def contenido_principal():
                     
                     if st.button("Load Process", key="btn_monthly_rtrn"):
                         
-                        kit_f_principales.monthly_returns_table(data, selected_date, assets, real_end_date, ticker_map, c_d=start_date)
+                        kit_f_principales.aggregate_monthly_returns_table(data, selected_date, assets, real_end_date, pill_mangr,ticker_map, c_d=start_date)
 
 
             elif data is None and selection != "Home":
