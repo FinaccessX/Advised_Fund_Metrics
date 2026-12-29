@@ -109,7 +109,7 @@ def validar_estructura_excel(archivo):
 
         # Validar existencia de hojas mínimas requeridas
         hojas_requeridas = ["Info", "Portfolio Prices", "Prices", "OCWHAUA LX Equity", 
-                            "FDAF", "Funds - BMRK", "Weights", "Nominals"]
+                            "FDAF", "PCE Prices", "Matrix", "Info_aux", "Funds - BMRK", "Weights", "Nominals"]
         
         for hoja in hojas_requeridas:
             if hoja not in hojas_presentes:
@@ -891,7 +891,7 @@ def generar_grafico_linea_suave(df_port, df_bmrk, nombre_port):
 
     ax.xaxis.set_major_locator(mdates.DayLocator(interval=intervalo_dias))
     ax.xaxis.set_major_formatter(mdates.DateFormatter('%d-%b'))
-
+    
     # Inclinación ligera de las fechas
     plt.setp(ax.get_xticklabels(), rotation=30, ha="right")
 

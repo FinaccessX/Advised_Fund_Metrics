@@ -27,9 +27,9 @@ def ensure_private_lib():
     except ImportError:
         
         if "GITHUB_TOKEN" in st.secrets:
+            # Get USER and TOKEN
             user = "FinaccessX"
             token = st.secrets["GITHUB_TOKEN"]
-
             repo_url = f"git+https://{token}@github.com/{user}/Finaccess_Resources.git" #para poder descargr una rama es de la siguiente forma "@nombre_rama" agregandose al final"
             
             with st.spinner("Uploading sources..."):
